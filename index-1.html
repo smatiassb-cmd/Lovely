@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Corazón con inercia, texto y música local</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/addons/p5.sound.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background-color: black;
+    }
+  </style>
+</head>
+<body>
+<script>
+let puntos = [];
+const numPuntos = 5000;
+
+let estado = "libre";
+let corazonPos = { x: 0, y: 0 };
+
+// Para inercia
+let lastPos = null;
+let inerciaVec = null;
+let inerciaStartTime = 0;
+const inerciaDuration = 3000;
+
+let font;
+let song;  // variable para la música
+let musicStarted = false;
+
+function preload() {
+  font = loadFont('https://cdnjs.cloudflare.com/ajax/libs/topcoat/0.8.0/font/SourceCodePro-Regular.otf');
+
+  // Cambia aquí la ruta a tu archivo local
+  song = loadSound('musica.mp3');
+}
+
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+  background(0);
+
+  for (let i = 0; i < numPuntos; i++) {
+    puntos.push(new Punto(random(width), random(height)));
+  }
+
+  for (let i = 0; i < numPuntos; i++) {
+    puntos[i].objetivo = puntos[i].pos.copy();
+  }
+}
+
+function draw() {
+  background(0);
+
+  if (estado === "inercia") {
+    if (millis() - inerciaStartTime > inerciaDuration) {
+      estado = "libre";
+      for (let p of puntos) {
+        p.vel = p.vel.copy().mult(random(0.3, 1));
+        p.objetivo = p.pos.copy();
+      }
+    }
+  }
+
+  for (let p of puntos) {
+    p.actualizar();
+    p.dibujar();
+  }
+}
+
+class Punto {
+  constructor(x, y) {
+    this.pos = createVector(x, y);
+    this.vel = p5.Vector.random2D().mult(random(0.1, 0.5));
+    this.objetivo = this.pos.copy();
+  }
+
+  actualizar() {
+    if (estado === "corazon") {
+      let d = dist(this.pos.x, this.pos.y, this.objetivo.x, this.objetivo.y);
+      if (d > 1) {
+        let dir = p5.Vector.sub(this.objetivo, this.pos).mult(0.05);
+        this.pos.add(dir);
+      }
+    } else if (estado === "inercia") {
+      this.pos.add(this.vel);
+      if (this.pos.x < 0) {
+        this.pos.x = 0;
+        this.vel.x *= -1;
+      }
+      if (this.pos.x > width) {
+        this.pos.x = width;
+        this.vel.x *= -1;
+      }
+      if (this.pos.y < 0) {
+        this.pos.y = 0;
+        this.vel.y *= -1;
+      }
+      if (this.pos.y > height) {
+        this.pos.y = height;
+        this.vel.y *= -1;
+      }
+    } else {
+      this.pos.add(this.vel);
+      if (this.pos.x < 0 || this.pos.x > width) this.vel.x *= -1;
+      if (this.pos.y < 0 || this.pos.y > height) this.vel.y *= -1;
+    }
+  }
+
+  dibujar() {
+    noStroke();
+    fill(255, 100, 180, 180);
+    circle(this.pos.x, this.pos.y, 2);
+  }
+}
+
+function touchStarted() {
+  // Iniciar música la primera vez que toque la pantalla (por autoplay policy)
+  if (!musicStarted) {
+    song.loop();
+    musicStarted = true;
+  }
+
+  corazonPos = createVector(mouseX, mouseY);
+  formarCorazonYTexto(corazonPos);
+  estado = "corazon";
+  lastPos = corazonPos.copy();
+  return false;
+}
+
+function touchMoved() {
+  corazonPos = createVector(mouseX, mouseY);
+  formarCorazonYTexto(corazonPos);
+
+  if (lastPos) {
+    inerciaVec = p5.Vector.sub(corazonPos, lastPos);
+  }
+  lastPos = corazonPos.copy();
+  return false;
+}
+
+function touchEnded() {
+  if (inerciaVec && inerciaVec.mag() > 0) {
+    estado = "inercia";
+    inerciaStartTime = millis();
+
+    for (let p of puntos) {
+      let variacion = p5.Vector.random2D().mult(0.1);
+      p.vel = p5.Vector.add(p.vel, inerciaVec.copy().mult(0.1)).add(variacion);
+    }
+  } else {
+    estado = "libre";
+  }
+
+  inerciaVec = null;
+  lastPos = null;
+  return false;
+}
+
+function formarCorazonYTexto(center) {
+  let escala = 8;
+  let numCorazon = int(numPuntos * 0.85);
+  let numTexto = numPuntos - numCorazon;
+
+  for (let i = 0; i < numCorazon; i++) {
+    let t = map(i, 0, numCorazon, 0, TWO_PI);
+    let x = 16 * pow(sin(t), 3);
+    let y = -(13 * cos(t) - 5 * cos(2*t) - 2*cos(3*t) - cos(4*t));
+    x *= escala;
+    y *= escala;
+    puntos[i].objetivo = createVector(center.x + x + random(-3, 3), center.y + y + random(-3, 3));
+  }
+
+  let texto = "Te amo";
+  let fontSize = escala * 5;
+  let textoPts = font.textToPoints(texto, 0, 0, fontSize, {
+    sampleFactor: 0.25,
+    simplifyThreshold: 0
+  });
+
+  let bounds = font.textBounds(texto, 0, 0, fontSize);
+  let offsetX = center.x - bounds.w/2;
+  let offsetY = center.y + bounds.h/4;
+
+  let maxTextoPts = min(numTexto, textoPts.length);
+
+  for (let i = 0; i < maxTextoPts; i++) {
+    let pt = textoPts[i];
+    puntos[numCorazon + i].objetivo = createVector(offsetX + pt.x + random(-1,1), offsetY + pt.y + random(-1,1));
+  }
+
+  for (let i = numCorazon + maxTextoPts; i < numPuntos; i++) {
+    puntos[i].objetivo = puntos[i].pos.copy();
+  }
+}
+</script>
+</body>
+</html>
+
